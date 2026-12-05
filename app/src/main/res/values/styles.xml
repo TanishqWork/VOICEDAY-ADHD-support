@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">VoiceDay</string>
+    <style name="Theme.VoiceDay" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowBackground">#FFF8EF</item>
+    </style>
+    <style name="Theme.VoiceDay.Capture" parent="Theme.VoiceDay">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+</resources>
