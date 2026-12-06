@@ -24,7 +24,8 @@ import kotlinx.coroutines.CancellationException
 class CaptureActivity : ComponentActivity() {
     private val reminders by lazy { Reminders.get(this) }
     private val calendars by lazy { GoogleCalendars(this) }
-    private val calendarCapture by lazy { CalendarCapture(calendars, reminders) }
+    private val calendarPopups get() = (application as VoiceDayApplication).calendarPopups
+    private val calendarCapture by lazy { CalendarCapture(calendars, reminders, calendarPopups::refresh) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -69,7 +70,7 @@ class CaptureActivity : ComponentActivity() {
             return CaptureFeedback("Choose a future time for this meeting.", false)
         }
         val event = writeToCalendar {
-            calendars.addMeeting(meeting.title, meeting.startsAt, meeting.endsAt)
+            calendars.addMeeting(meeting.title, meeting.startsAt, meeting.endsAt, meeting.visualCategory)
         } ?: return CaptureFeedback("Choose a writable Google calendar to save this meeting.", false, openCalendar = true)
         return CaptureFeedback(
             "${meeting.title}\nAdded to ${event.calendar.name} for ${captureTime(meeting.startsAt)}." +
@@ -82,7 +83,7 @@ class CaptureActivity : ComponentActivity() {
         if (entry.startsAt <= System.currentTimeMillis()) {
             return CaptureFeedback("Choose a future start time for this daily entry.", false)
         }
-        val event = writeToCalendar { calendars.addDailyEntry(entry.title, entry.startsAt, entry.reminder) }
+        val event = writeToCalendar { calendars.addDailyEntry(entry.title, entry.startsAt, entry.reminder, entry.visualCategory) }
             ?: return CaptureFeedback("Choose a writable Google calendar for the daily entry.", false, openCalendar = true)
         return CaptureFeedback(
             "${entry.title}\nRepeats daily in ${event.calendar.name}, starting ${captureTime(entry.startsAt)}." +
@@ -95,6 +96,7 @@ class CaptureActivity : ComponentActivity() {
         if (reminder.dueAt <= System.currentTimeMillis()) return CaptureFeedback("Choose a new time for this reminder.", false)
         val delivery = reminders.add(
             reminder.title, reminder.dueAt, reminder.repeatMinutes, reminder.calendarRequested, reminder.repeatUntil,
+            reminder.visualCategory,
         )
         val calendar = if (reminder.calendarRequested && reminder.repeatMinutes == null) {
             writeToCalendar { calendars.addDatedReminder(reminder.title, reminder.dueAt) }
@@ -125,7 +127,7 @@ class CaptureActivity : ComponentActivity() {
 
     private suspend fun <T> writeToCalendar(action: suspend () -> T?): T? =
         try {
-            action()
+            action().also { calendarPopups.refresh() }
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {

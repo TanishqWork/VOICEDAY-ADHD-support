@@ -46,11 +46,12 @@ internal class ReminderAlerts(private val context: Context) {
     }
 
     @SuppressLint("MissingPermission")
-    fun show(item: ReminderItem) {
+    fun show(item: ReminderItem, popupShown: Boolean) {
         if (delivery() == ReminderDelivery.NotificationsDisabled) return
         ensureChannel()
-        val publicNotification = notification("A reminder is due", item).build()
-        val reminder = notification(item.title, item)
+        val channel = if (popupShown) ensurePopupChannel() else CHANNEL
+        val publicNotification = notification("A reminder is due", item, channel).build()
+        val reminder = notification(item.title, item, channel)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setPublicVersion(publicNotification)
             .build()
@@ -98,8 +99,18 @@ internal class ReminderAlerts(private val context: Context) {
         context.getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
     }
 
-    private fun notification(title: String, item: ReminderItem) =
-        NotificationCompat.Builder(context, CHANNEL)
+    private fun ensurePopupChannel(): String {
+        val manager = context.getSystemService(NotificationManager::class.java)
+        val original = manager.getNotificationChannel(CHANNEL)
+        val channel = NotificationChannel(POPUP_CHANNEL, "VoiceDay pop-up reminders", NotificationManager.IMPORTANCE_DEFAULT)
+        channel.setSound(original.sound, original.audioAttributes)
+        channel.enableVibration(original.shouldVibrate())
+        manager.createNotificationChannel(channel)
+        return POPUP_CHANNEL
+    }
+
+    private fun notification(title: String, item: ReminderItem, channel: String) =
+        NotificationCompat.Builder(context, channel)
             .setSmallIcon(R.drawable.ic_reminder_notification)
             .setContentTitle(title)
             .setContentText("VoiceDay reminder")
@@ -124,6 +135,7 @@ internal class ReminderAlerts(private val context: Context) {
 
     private companion object {
         const val CHANNEL = "daybreak_reminders"
+        const val POPUP_CHANNEL = "daybreak_popup_reminders"
         const val NOTIFICATION_ID = 1
         const val PENDING_FLAGS = PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
     }

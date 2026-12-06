@@ -1,5 +1,6 @@
 package dev.voiceday.reminders
 
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Database
 import androidx.room.Entity
@@ -23,6 +24,7 @@ data class ReminderRule(
     val calendarRequested: Boolean,
     val paused: Boolean = false,
     val repeatUntil: Long? = null,
+    @ColumnInfo(defaultValue = "'general'") val visualCategory: String = "general",
 )
 
 @Entity(
@@ -57,11 +59,12 @@ data class ReminderItem(
     val calendarRequested: Boolean,
     val paused: Boolean,
     val repeatUntil: Long? = null,
+    val visualCategory: String = "general",
 )
 
 private const val ITEMS =
     "SELECT o.id, o.ruleId, r.title, o.dueAt, o.alertAt, o.doneAt, " +
-        "r.repeatMinutes, r.calendarRequested, r.paused, r.repeatUntil " +
+        "r.repeatMinutes, r.calendarRequested, r.paused, r.repeatUntil, r.visualCategory " +
         "FROM reminder_occurrence o JOIN reminder_rule r ON o.ruleId = r.id"
 
 @Dao
@@ -118,7 +121,13 @@ internal val ADD_REPEAT_END = object : Migration(1, 2) {
     }
 }
 
-@Database(entities = [ReminderRule::class, ReminderOccurrence::class], version = 2)
+internal val ADD_VISUAL_CATEGORY = object : Migration(2, 3) {
+    override fun migrate(db: SupportSQLiteDatabase) {
+        db.execSQL("ALTER TABLE reminder_rule ADD COLUMN visualCategory TEXT NOT NULL DEFAULT 'general'")
+    }
+}
+
+@Database(entities = [ReminderRule::class, ReminderOccurrence::class], version = 3)
 internal abstract class ReminderDatabase : RoomDatabase() {
     abstract fun reminders(): ReminderDao
 }

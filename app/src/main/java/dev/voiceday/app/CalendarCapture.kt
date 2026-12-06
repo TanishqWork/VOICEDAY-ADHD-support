@@ -19,6 +19,7 @@ import kotlinx.coroutines.CancellationException
 internal class CalendarCapture(
     private val calendars: GoogleCalendars,
     private val reminders: Reminders,
+    private val onCalendarChanged: () -> Unit,
 ) {
     suspend fun review(edits: List<CaptureRequest.CalendarEdit>): CalendarEditReview = review(edits, emptyMap())
 
@@ -108,7 +109,7 @@ internal class CalendarCapture(
 
     private suspend fun apply(calendar: GoogleCalendar, updates: List<CalendarUpdate>): List<CaptureFeedback> =
         try {
-            calendars.applyUpdates(calendar, updates).map { result ->
+            calendars.applyUpdates(calendar, updates).also { onCalendarChanged() }.map { result ->
                 val update = result.update
                 val event = update.meeting
                 val start = update.newStart

@@ -1,5 +1,6 @@
 package dev.voiceday.capture
 
+import dev.voiceday.design.AlertIllustration
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZonedDateTime
@@ -42,18 +43,22 @@ private fun JSONObject.toRequest(now: ZonedDateTime): CaptureRequest = when (get
             title(), start.toInstant().toEpochMilli(), repeat,
             calendarRequested = repeat == null && intOrNull("delay_seconds") == null && getBoolean("link_to_calendar"),
             repeatUntil = end?.toInstant()?.toEpochMilli(),
+            visualCategory = visualCategory(),
         )
     }
     "meeting" -> {
         val start = scheduledStart(now).toInstant()
         val duration = intOrNull("duration_seconds") ?: 1_800
         require(duration > 0)
-        CaptureRequest.Meeting(title(), start.toEpochMilli(), start.plusSeconds(duration.toLong()).toEpochMilli())
+        CaptureRequest.Meeting(
+            title(), start.toEpochMilli(), start.plusSeconds(duration.toLong()).toEpochMilli(), visualCategory(),
+        )
     }
     "daily_reminder", "daily_meeting" -> {
         require(intOrNull("delay_seconds") == null)
         CaptureRequest.DailyCalendarEntry(
-            title(), scheduledStart(now).toInstant().toEpochMilli(), reminder = getString("action") == "daily_reminder",
+            title(), scheduledStart(now).toInstant().toEpochMilli(),
+            reminder = getString("action") == "daily_reminder", visualCategory = visualCategory(),
         )
     }
     "timer" -> CaptureRequest.Timer(requireNotNull(intOrNull("duration_seconds")).also { require(it in 1..86_400) })
@@ -100,6 +105,8 @@ private fun JSONObject.scheduledStart(now: ZonedDateTime): ZonedDateTime {
     require(start.isAfter(now))
     return start
 }
+
+private fun JSONObject.visualCategory() = AlertIllustration.forKey(optString("visual_category")).key
 
 private fun JSONObject.title() = requireNotNull(textOrNull("title")).also { require(it.length <= 250) }
 

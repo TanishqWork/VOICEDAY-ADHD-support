@@ -81,6 +81,30 @@
           },
           "link_to_calendar": {
             "type": "boolean"
+          },
+          "visual_category": {
+            "type": "string",
+            "enum": [
+              "water",
+              "meals",
+              "shopping",
+              "errands",
+              "chores",
+              "break",
+              "walking",
+              "workout",
+              "gym",
+              "going_out",
+              "meetup",
+              "date",
+              "meeting",
+              "appointment",
+              "doctor_visit",
+              "medicine",
+              "work",
+              "study",
+              "general"
+            ]
           }
         },
         "required": [
@@ -95,7 +119,8 @@
           "duration_seconds",
           "shift_minutes",
           "repeat_minutes",
-          "link_to_calendar"
+          "link_to_calendar",
+          "visual_category"
         ],
         "additionalProperties": false
       }

@@ -8,6 +8,13 @@
         android:icon="@drawable/voiceday_mark"
         android:label="@string/app_name"
         android:theme="@style/Theme.VoiceDay">
+        <receiver android:name=".CalendarPopupReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.app.action.SCHEDULE_EXACT_ALARM_PERMISSION_STATE_CHANGED" />
+            </intent-filter>
+        </receiver>
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

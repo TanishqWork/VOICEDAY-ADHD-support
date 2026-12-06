@@ -28,6 +28,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -64,6 +65,8 @@ fun SetupScreen(
     onRefreshCalendar: () -> Unit,
     onCalendarSound: () -> Unit,
     onTryMicrophone: () -> Unit,
+    popupAlertsEnabled: Boolean,
+    onPopupAlertsChanged: (Boolean) -> Unit,
     onBack: () -> Unit,
     onContinue: () -> Unit,
     modifier: Modifier = Modifier,
@@ -105,6 +108,18 @@ fun SetupScreen(
                 if (page == SetupAccess.Calendar && calendar.hasAccess) {
                     CalendarPicker(calendar, onSelectCalendar, onAddGoogle, onCalendarSync, onRefreshCalendar)
                     TextButton(onClick = onCalendarSound) { Text("Use Daybreak in Calendar") }
+                } else if (page == SetupAccess.FloatingMic && pageEnabled) {
+                    Row(
+                        Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text("Show pop-up alerts", modifier = Modifier.weight(1f))
+                        Switch(
+                            checked = popupAlertsEnabled,
+                            onCheckedChange = onPopupAlertsChanged,
+                            modifier = Modifier.semantics { contentDescription = "Show pop-up alerts" },
+                        )
+                    }
                 } else if (page == SetupAccess.Microphone && pageEnabled) {
                     TextButton(onClick = onTryMicrophone) { Text("Try microphone") }
                 }

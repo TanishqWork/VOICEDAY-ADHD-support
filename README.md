@@ -61,6 +61,12 @@ If your calendar list is empty, add your Google account in Android and turn on C
 
 VoiceDay uses **Daybreak** for its own reminder alerts. To use it for meetings too, tap **VoiceDay → Settings → Google Calendar → Use Daybreak in Calendar**. Then select **Daybreak** in Google Calendar under **Settings → General → Calendar notifications → Sound**. [Google Calendar notification settings](https://support.google.com/calendar/answer/37242?co=GENIE.Platform%3DAndroid)
 
+### Use illustrated pop-ups
+
+With the floating mic enabled, turn **Show pop-up alerts** on or off in **Settings → Floating mic**. It starts on when the mic is enabled. A pop-up shows an illustration, the saved title, and a time cue. Tap **Snooze** or **Done** on reminders, or **Open** on Calendar events. Dismissing the pop-up leaves a reminder pending.
+
+The 19 illustrations include Medicine, Dr. Visit, Shopping, Meals, Water, Walking, Workout, Gym, Work, Meeting, Date, and Study. Existing reminders use the default bell. The artwork works offline, and notifications are still available on the lock screen. Pop-ups for your selected Calendar follow its timed event alerts. Google Calendar continues to handle its notification sound.
+
 ## Build from source
 
 VoiceDay uses Kotlin and Jetpack Compose. In Android Studio, install **JDK 17**, **Android SDK 36**, **NDK 28.2.13676358**, and **CMake 3.22.1**. Build from the project folder.

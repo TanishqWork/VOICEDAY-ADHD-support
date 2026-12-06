@@ -45,6 +45,7 @@ class MainActivity : ComponentActivity() {
     private val calendars by lazy { GoogleCalendars(this) }
     private val preferences by lazy { getSharedPreferences("voiceday", MODE_PRIVATE) }
     private var onboarding by mutableStateOf(false)
+    private var popupAlertsEnabled by mutableStateOf(true)
     private var showingSettings by mutableStateOf(false)
     private var permissionPage by mutableStateOf<SetupAccess?>(null)
     private var status by mutableStateOf<SetupStatus?>(null)
@@ -99,6 +100,11 @@ class MainActivity : ComponentActivity() {
                             onRefreshCalendar = ::refreshCalendar,
                             onCalendarSound = ::calendarSoundSettings,
                             onTryMicrophone = { capture(true) },
+                            popupAlertsEnabled = popupAlertsEnabled,
+                            onPopupAlertsChanged = { enabled ->
+                                FloatingMic.setPopupAlertsEnabled(this, enabled)
+                                refreshStatus()
+                            },
                             onBack = ::navigateBack,
                             onContinue = ::advance,
                             modifier = screen,
@@ -212,6 +218,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun refreshCalendar() {
+        (application as VoiceDayApplication).calendarPopups.refresh()
         calendarRead?.cancel()
         calendarRead = lifecycleScope.launch {
             calendar = calendars.readSelection()
@@ -300,6 +307,8 @@ class MainActivity : ComponentActivity() {
 
     private fun refreshStatus() {
         status = readSetupStatus(this, FloatingMic.isEnabled(this))
+        popupAlertsEnabled = FloatingMic.popupAlertsEnabled(this)
+        (application as VoiceDayApplication).calendarPopups.refresh()
     }
 
     private fun runCalendarAction(action: suspend () -> Unit) {

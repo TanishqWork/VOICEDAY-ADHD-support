@@ -17,9 +17,12 @@ object FloatingMic {
     internal var mainScreenVisible = false
         private set
     internal var onVisibilityChange: (() -> Unit)? = null
+    internal var onPresentAlert: ((FloatingAlert) -> Boolean)? = null
+    internal var onDismissAlert: ((String) -> Unit)? = null
 
     fun setCaptureVisible(visible: Boolean) {
         captureVisible = visible
+        onVisibilityChange?.invoke()
     }
 
     fun setMainScreenVisible(visible: Boolean) {
@@ -29,6 +32,18 @@ object FloatingMic {
 
     fun isEnabled(context: Context): Boolean =
         Settings.canDrawOverlays(context) && preferences(context).getBoolean(ENABLED, false)
+
+    fun popupAlertsEnabled(context: Context): Boolean = preferences(context).getBoolean(POPUP_ALERTS, true)
+
+    fun setPopupAlertsEnabled(context: Context, enabled: Boolean) {
+        preferences(context).edit().putBoolean(POPUP_ALERTS, enabled).apply()
+        onVisibilityChange?.invoke()
+    }
+
+    fun presentAlert(context: Context, alert: FloatingAlert): Boolean =
+        popupAlertsEnabled(context) && onPresentAlert?.invoke(alert) == true
+
+    fun dismissAlert(key: String) { onDismissAlert?.invoke(key) }
 
     fun enable(context: Context): Boolean {
         if (!Settings.canDrawOverlays(context)) return false
@@ -63,5 +78,6 @@ object FloatingMic {
     internal fun preferences(context: Context) = context.getSharedPreferences("floating-mic", Context.MODE_PRIVATE)
 
     private const val ENABLED = "enabled"
+    private const val POPUP_ALERTS = "popup-alerts"
     private const val TAG = "VoiceDayFloatingMic"
 }

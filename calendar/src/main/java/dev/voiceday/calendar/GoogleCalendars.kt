@@ -7,6 +7,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.provider.CalendarContract
 import android.provider.CalendarContract.Calendars
 import android.provider.CalendarContract.Events
@@ -29,7 +30,12 @@ data class CalendarMeeting(
     val location: String?,
     val recurring: Boolean = false,
     val managedAlerts: Boolean = false,
+    val visualCategory: String = "meeting",
 )
+
+data class CalendarCue(val event: CalendarMeeting, val dueAt: Long) {
+    val key: String get() = "calendar:${event.id}:${event.startsAt}:$dueAt"
+}
 
 data class SavedCalendarEvent(
     val id: Long,
@@ -85,6 +91,42 @@ class GoogleCalendars(context: Context) {
             }
         }
 
+    suspend fun readPopupCues(now: Long): List<CalendarCue> = withContext(Dispatchers.IO) {
+        if (!hasAccess) return@withContext emptyList()
+        val calendar = selected(available()) ?: return@withContext emptyList()
+        val upcoming = meetings(calendar, LocalDate.now().minusDays(1), days = 9)
+            .filter { !it.allDay && it.endsAt > now }
+        val offsets = alertOffsets(upcoming.map { it.id }.distinct())
+        upcoming.flatMap { event ->
+            offsets[event.id].orEmpty().map { minutes -> CalendarCue(event, event.startsAt - minutes * MINUTE) }
+        }.distinctBy { it.key }.sortedBy { it.dueAt }
+    }
+
+    private fun alertOffsets(eventIds: List<Long>): Map<Long, List<Int>> {
+        val offsets = mutableMapOf<Long, MutableList<Int>>()
+        for (ids in eventIds.chunked(250)) {
+            val placeholders = ids.joinToString(",") { "?" }
+            resolver.query(
+                Reminders.CONTENT_URI,
+                arrayOf(Reminders.EVENT_ID, Reminders.MINUTES, Reminders.METHOD),
+                "${Reminders.EVENT_ID} IN ($placeholders)",
+                ids.map(Long::toString).toTypedArray(),
+                null,
+            )?.use { cursor ->
+                while (cursor.moveToNext()) {
+                    val method = cursor.getInt(2)
+                    if (method == Reminders.METHOD_ALERT || method == Reminders.METHOD_DEFAULT) {
+                        val minutes = cursor.getInt(1)
+                        offsets.getOrPut(cursor.getLong(0)) { mutableListOf() }.add(
+                            if (minutes == Reminders.MINUTES_DEFAULT) 10 else minutes.coerceAtLeast(0),
+                        )
+                    }
+                }
+            }
+        }
+        return offsets
+    }
+
     suspend fun select(id: Long): Boolean = withContext(Dispatchers.IO) {
         val option = if (hasAccess) available().firstOrNull { it.id == id } else null
         if (option == null) return@withContext false
@@ -96,14 +138,18 @@ class GoogleCalendars(context: Context) {
         preferences.edit().remove(KEY_ID).remove(KEY_ACCOUNT).apply()
     }
 
-    suspend fun addMeeting(title: String, startsAt: Long, endsAt: Long): SavedCalendarEvent? =
-        addEvent(title, startsAt, endsAt, reminder = false)
+    suspend fun addMeeting(title: String, startsAt: Long, endsAt: Long, visualCategory: String): SavedCalendarEvent? =
+        addEvent(title, startsAt, endsAt, reminder = false, visualCategory = visualCategory)
 
     suspend fun addDatedReminder(title: String, startsAt: Long): GoogleCalendar? =
         addEvent(title, startsAt, startsAt + MINUTE, reminder = true)?.calendar
 
-    suspend fun addDailyEntry(title: String, startsAt: Long, reminder: Boolean): SavedCalendarEvent? =
-        addEvent(title, startsAt, startsAt + (if (reminder) 1 else 30) * MINUTE, reminder, daily = true)
+    suspend fun addDailyEntry(
+        title: String, startsAt: Long, reminder: Boolean, visualCategory: String,
+    ): SavedCalendarEvent? = addEvent(
+        title, startsAt, startsAt + (if (reminder) 1 else 30) * MINUTE, reminder,
+        daily = true, visualCategory = visualCategory,
+    )
 
     private suspend fun addEvent(
         title: String,
@@ -111,6 +157,7 @@ class GoogleCalendars(context: Context) {
         endsAt: Long,
         reminder: Boolean,
         daily: Boolean = false,
+        visualCategory: String? = null,
     ): SavedCalendarEvent? = withContext(Dispatchers.IO) {
         if (!hasAccess) return@withContext null
         val calendar = selected(available()) ?: return@withContext null
@@ -132,12 +179,14 @@ class GoogleCalendars(context: Context) {
             put(Events.HAS_ALARM, if (offsets.isEmpty()) 0 else 1)
             if (reminder) put(Events.AVAILABILITY, Events.AVAILABILITY_FREE)
             put(Events.CUSTOM_APP_PACKAGE, context.packageName)
-            when {
-                daily && reminder -> put(Events.CUSTOM_APP_URI, DAILY_REMINDER)
-                daily -> Unit
-                reminder -> put(Events.CUSTOM_APP_URI, REMINDER_LINK)
-                else -> put(Events.CUSTOM_APP_URI, MANAGED_MEETING)
+            val marker = when {
+                daily && reminder -> DAILY_REMINDER
+                daily -> DAILY_MEETING
+                reminder -> REMINDER_LINK
+                else -> MANAGED_MEETING
             }
+            put(Events.CUSTOM_APP_URI, if (visualCategory == null) marker else
+                Uri.parse(marker).buildUpon().appendQueryParameter("art", visualCategory).toString())
         }
         val writes = arrayListOf(ContentProviderOperation.newInsert(Events.CONTENT_URI).withValues(data).build())
         offsets.forEach { minutes ->
@@ -241,7 +290,14 @@ class GoogleCalendars(context: Context) {
         )?.use { cursor ->
             buildList {
                 while (cursor.moveToNext()) {
-                    if (cursor.getString(6) == REMINDER_LINK) continue
+                    val customUri = cursor.getString(6)
+                    val marker = customUri?.substringBefore('?')
+                    if (marker == REMINDER_LINK) continue
+                    val art = when (marker) {
+                        MANAGED_MEETING, DAILY_MEETING, DAILY_REMINDER ->
+                            customUri?.let { Uri.parse(it).getQueryParameter("art") }
+                        else -> null
+                    }
                     add(
                         CalendarMeeting(
                             id = cursor.getLong(0),
@@ -251,7 +307,8 @@ class GoogleCalendars(context: Context) {
                             allDay = cursor.getInt(4) == 1,
                             location = cursor.getString(5),
                             recurring = (7..10).any { !cursor.getString(it).isNullOrEmpty() },
-                            managedAlerts = cursor.getString(6) == MANAGED_MEETING,
+                            managedAlerts = marker == MANAGED_MEETING,
+                            visualCategory = art ?: if (marker == DAILY_REMINDER) "general" else "meeting",
                         ),
                     )
                 }
@@ -265,6 +322,7 @@ class GoogleCalendars(context: Context) {
         private const val REMINDER_LINK = "voiceday://linked-reminder"
         private const val MANAGED_MEETING = "voiceday://meeting"
         private const val DAILY_REMINDER = "voiceday://daily-reminder"
+        private const val DAILY_MEETING = "voiceday://daily-meeting"
         private const val KEY_ID = "selected-id"
         private const val KEY_ACCOUNT = "selected-account"
         private const val UNCHANGED_EVENT =

@@ -7,13 +7,19 @@ import java.util.UUID
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
+interface ReminderPopupHost {
+    suspend fun presentReminder(item: ReminderItem): Boolean
+    suspend fun dismissReminder(id: String)
+}
+
 enum class ReminderDelivery { Precise, Approximate, NotificationsDisabled }
 
 class Reminders private constructor(context: Context) {
     private val database = Room.databaseBuilder(context, ReminderDatabase::class.java, "reminders.db")
-        .addMigrations(ADD_REPEAT_END).build()
+        .addMigrations(ADD_REPEAT_END, ADD_VISUAL_CATEGORY).build()
     private val dao = database.reminders()
     private val alerts = ReminderAlerts(context)
+    private val popupHost = context as? ReminderPopupHost
     private val changes = Mutex()
 
     val items = dao.observeItems()
@@ -25,13 +31,14 @@ class Reminders private constructor(context: Context) {
         repeatMinutes: Int? = null,
         calendarRequested: Boolean = false,
         repeatUntil: Long? = null,
+        visualCategory: String = "general",
     ): ReminderDelivery = changes.withLock {
         require(title.isNotBlank())
         require(repeatMinutes == null || repeatMinutes > 0)
         require(repeatUntil == null || (repeatMinutes != null && repeatUntil > dueAt))
         val rule = ReminderRule(
             UUID.randomUUID().toString(), title.trim(), dueAt, repeatMinutes, calendarRequested,
-            repeatUntil = repeatUntil,
+            repeatUntil = repeatUntil, visualCategory = visualCategory,
         )
         database.withTransaction {
             dao.insertRule(rule)
@@ -49,6 +56,7 @@ class Reminders private constructor(context: Context) {
             advanceRepeat(item, now)
         }
         alerts.dismiss(id)
+        popupHost?.dismissReminder(id)
         scheduleNext()
     }
 
@@ -58,6 +66,7 @@ class Reminders private constructor(context: Context) {
         if (item.repeatUntil != null && until >= item.repeatUntil) return@withLock
         dao.snooze(id, until)
         alerts.dismiss(id)
+        popupHost?.dismissReminder(id)
         scheduleNext()
     }
 
@@ -84,7 +93,10 @@ class Reminders private constructor(context: Context) {
     internal suspend fun deliverDue() = changes.withLock {
         val now = System.currentTimeMillis()
         for (item in dao.dueItems(now)) {
-            if (item.repeatUntil == null || now < item.repeatUntil) alerts.show(item)
+            if (item.repeatUntil == null || now < item.repeatUntil) {
+                val shown = popupHost?.presentReminder(item) == true
+                alerts.show(item, popupShown = shown)
+            }
             database.withTransaction {
                 dao.markDelivered(item.id, now)
                 advanceRepeat(item, now)

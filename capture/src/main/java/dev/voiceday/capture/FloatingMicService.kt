@@ -43,6 +43,7 @@ class FloatingMicService : Service() {
     private val handler = Handler(Looper.getMainLooper())
     private val position by lazy { FloatingMic.preferences(this) }
     private var button: ImageButton? = null
+    private var alertWindow: FloatingAlertWindow? = null
     private var window: WindowManager? = null
     private lateinit var layout: WindowManager.LayoutParams
     private var screenListenerRegistered = false
@@ -147,6 +148,11 @@ class FloatingMicService : Service() {
         image.visibility = View.GONE
         manager.addView(image, layout)
         button = image
+        alertWindow = FloatingAlertWindow(context, manager)
+        FloatingMic.onPresentAlert = { alert ->
+            canPresentAlert() && alertWindow?.show(alert, layout) == true
+        }
+        FloatingMic.onDismissAlert = { key -> alertWindow?.dismiss(key) }
         screenAwake = getSystemService(PowerManager::class.java).isInteractive
         FloatingMic.onVisibilityChange = ::updateVisibility
         ContextCompat.registerReceiver(
@@ -247,9 +253,15 @@ class FloatingMicService : Service() {
         val locked = getSystemService(KeyguardManager::class.java).isKeyguardLocked
         val ready = screenAwake && getSystemService(PowerManager::class.java).isInteractive && !locked
         overlay.visibility = if (ready && !FloatingMic.mainScreenVisible) View.VISIBLE else View.GONE
+        if (!ready || FloatingMic.captureVisible || !FloatingMic.popupAlertsEnabled(this)) alertWindow?.dismiss()
         // Recheck only while waking or waiting for the user to leave the lock screen.
         if (screenAwake && !ready) handler.postDelayed(checkVisibility, UNLOCK_CHECK_INTERVAL)
     }
+
+    private fun canPresentAlert(): Boolean = screenAwake && !FloatingMic.captureVisible &&
+        getSystemService(PowerManager::class.java).isInteractive &&
+        !getSystemService(KeyguardManager::class.java).isKeyguardLocked &&
+        FloatingMic.isEnabled(this)
 
     private fun openCapture() {
         if (FloatingMic.captureVisible || getSystemService(KeyguardManager::class.java).isKeyguardLocked) return
@@ -260,6 +272,7 @@ class FloatingMicService : Service() {
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         if (button != null) {
+            alertWindow?.dismiss()
             positionAtEdge()
             updatePosition()
         }
@@ -267,6 +280,10 @@ class FloatingMicService : Service() {
 
     override fun onDestroy() {
         FloatingMic.onVisibilityChange = null
+        FloatingMic.onPresentAlert = null
+        FloatingMic.onDismissAlert = null
+        alertWindow?.dismiss()
+        alertWindow = null
         handler.removeCallbacksAndMessages(null)
         if (screenListenerRegistered) unregisterReceiver(screenListener)
         button?.let { window?.removeView(it) }

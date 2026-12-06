@@ -13,8 +13,8 @@ android {
         applicationId = "dev.voiceday.app"
         minSdk = 31
         targetSdk = 36
-        versionCode = 11
-        versionName = "0.8.1"
+        versionCode = 13
+        versionName = "0.9.1"
     }
 
     buildFeatures.compose = true
