@@ -83,7 +83,9 @@ import dev.voiceday.design.Peach
 import dev.voiceday.design.VoiceGlyph
 import dev.voiceday.speech.OfflineSpeech
 import dev.voiceday.speech.SpeechUpdate
-import java.time.ZonedDateTime
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 import kotlin.math.sin
@@ -100,7 +102,8 @@ private class VoiceSession {
 }
 
 private data class PendingCalendarEdits(
-    val review: CalendarEditReview.Ready,
+    val summaries: List<String>,
+    val apply: (suspend () -> List<CaptureFeedback>)?,
     val remaining: List<CaptureRequest>,
 )
 
@@ -111,6 +114,7 @@ fun CaptureSheet(
     onClose: () -> Unit,
     onCalendar: () -> Unit,
     save: suspend (CaptureRequest) -> CaptureFeedback,
+    understand: suspend (String, List<Clarification>) -> CaptureUnderstanding,
     reviewCalendarEdits: suspend (List<CaptureRequest.CalendarEdit>) -> CalendarEditReview,
 ) {
     val context = LocalContext.current
@@ -129,16 +133,24 @@ fun CaptureSheet(
     val voiceSession = remember { VoiceSession() }
     var level by remember { mutableFloatStateOf(0f) }
     var busy by remember { mutableStateOf(false) }
-    var pendingRequests by remember { mutableStateOf(emptyList<ParsedRequest>()) }
+    var answers by remember { mutableStateOf(emptyList<Clarification>()) }
+    var question by remember { mutableStateOf<CaptureUnderstanding.Question?>(null) }
+    var answerText by remember { mutableStateOf("") }
+    var calendarQuestion by remember { mutableStateOf<CalendarEditReview.ChooseEvent?>(null) }
+    var selectionCount by remember { mutableStateOf(0) }
+    var remainingActions by remember { mutableStateOf(emptyList<CaptureRequest>()) }
     var pendingEdits by remember { mutableStateOf<PendingCalendarEdits?>(null) }
-    val question = pendingRequests.firstOrNull { it is ParsedRequest.Question } as? ParsedRequest.Question
     var feedback by remember { mutableStateOf(emptyList<CaptureFeedback>()) }
     var message by remember { mutableStateOf<String?>(null) }
 
     BackHandler(enabled = busy) { }
 
     fun clearResponse() {
-        pendingRequests = emptyList()
+        answers = emptyList()
+        selectionCount = 0
+        question = null
+        calendarQuestion = null
+        answerText = ""
         pendingEdits = null
         feedback = emptyList()
         message = null
@@ -147,7 +159,9 @@ fun CaptureSheet(
     fun submit(action: suspend () -> Unit) {
         if (busy) return
         busy = true
-        pendingRequests = emptyList()
+        question = null
+        calendarQuestion = null
+        answerText = ""
         pendingEdits = null
         message = null
         feedback = emptyList()
@@ -180,40 +194,55 @@ fun CaptureSheet(
         }
     }
 
-    suspend fun review(batch: List<ParsedRequest>) {
-        val error = batch.filterIsInstance<ParsedRequest.Message>().firstOrNull()
-        val questions = batch.count { it is ParsedRequest.Question }
-        if (error != null) {
-            message = error.text
-        } else if (questions > 3) {
-            message = "Add times or durations to some of these requests, then save again."
-        } else if (questions > 0) {
-            pendingRequests = batch
-        } else {
-            val requests = batch.filterIsInstance<ParsedRequest.Ready>().map { it.request }
-            val (clock, other) = requests.partition { it is CaptureRequest.Timer || it is CaptureRequest.Alarm }
-            val edits = other.filterIsInstance<CaptureRequest.CalendarEdit>()
-            if (clock.size > 1) {
-                message = "Capture one Clock action at a time."
-            } else if (edits.isEmpty()) {
-                saveRequests(other + clock)
-            } else {
-                val remaining = other.filterNot { it is CaptureRequest.CalendarEdit } + clock
-                when (val review = reviewCalendarEdits(edits)) {
-                    is CalendarEditReview.Ready -> pendingEdits = PendingCalendarEdits(review, remaining)
-                    is CalendarEditReview.Blocked -> feedback = listOf(review.feedback)
+    fun showCalendarReview(review: CalendarEditReview, remaining: List<CaptureRequest>) {
+        when (review) {
+            is CalendarEditReview.Ready -> pendingEdits = PendingCalendarEdits(
+                review.summaries + remaining.mapNotNull(::calendarAddition), review.apply, remaining,
+            )
+            is CalendarEditReview.Blocked -> feedback = listOf(review.feedback)
+            is CalendarEditReview.ChooseEvent -> {
+                if (answers.size + selectionCount >= 3) message = "Edit your request to identify the event."
+                else {
+                    calendarQuestion = review
+                    remainingActions = remaining
                 }
             }
         }
     }
 
-    fun submitText() = submit { review(CaptureParser(ZonedDateTime.now()).parseBatch(text)) }
+    suspend fun interpret(draft: String) {
+        when (val result = understand(draft, answers)) {
+            is CaptureUnderstanding.Message -> message = result.text
+            is CaptureUnderstanding.Question -> {
+                if (answers.size >= 3) message = "Add the missing details to your request and try again."
+                else question = result
+            }
+            is CaptureUnderstanding.Actions -> {
+                val (clock, other) = result.requests.partition { it is CaptureRequest.Timer || it is CaptureRequest.Alarm }
+                val (edits, remaining) = other.partition { it is CaptureRequest.CalendarEdit }
+                val additions = remaining.mapNotNull(::calendarAddition)
+                val actions = remaining + clock
+                when {
+                    clock.size > 1 -> message = "Capture one Clock action at a time."
+                    edits.isNotEmpty() -> showCalendarReview(
+                        reviewCalendarEdits(edits.filterIsInstance<CaptureRequest.CalendarEdit>()), actions,
+                    )
+                    additions.isNotEmpty() -> pendingEdits = PendingCalendarEdits(additions, null, actions)
+                    else -> saveRequests(actions)
+                }
+            }
+        }
+    }
 
-    fun answerQuestion(request: CaptureRequest) {
-        val index = pendingRequests.indexOfFirst { it is ParsedRequest.Question }
-        if (index < 0) return
-        val answered = pendingRequests.toMutableList().apply { set(index, ParsedRequest.Ready(request)) }
-        submit { review(answered) }
+    fun submitText() {
+        val draft = text
+        submit { interpret(draft) }
+    }
+
+    fun answerQuestion(answer: String) {
+        val followUp = question ?: return
+        answers = answers + Clarification(followUp.prompt, answer)
+        submitText()
     }
 
     fun startVoice() {
@@ -376,20 +405,31 @@ fun CaptureSheet(
                     val edits = pendingEdits
                     if (edits != null) {
                         Text("Review Calendar changes", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                        edits.review.summaries.forEach { summary ->
+                        edits.summaries.forEach { summary ->
                             Surface(color = Lavender, shape = RoundedCornerShape(14.dp)) {
                                 Text(summary, Modifier.fillMaxWidth().padding(12.dp))
                             }
                         }
                         PrimaryButton("Apply Calendar changes", onClick = {
                             submit {
-                                feedback = edits.review.apply()
-                                if (feedback.isNotEmpty() && feedback.all { it.saved }) saveRequests(edits.remaining)
+                                feedback = edits.apply?.invoke().orEmpty()
+                                if (feedback.all { it.saved }) saveRequests(edits.remaining)
                             }
                         }, enabled = !busy)
-                        TextButton(onClick = { pendingEdits = null; typing = true }, enabled = !busy) {
+                        TextButton(onClick = { clearResponse(); typing = true }, enabled = !busy) {
                             Text("Edit request")
                         }
+                    } else if (calendarQuestion != null) {
+                        val selection = requireNotNull(calendarQuestion)
+                        Text(selection.prompt, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        selection.options.forEach { option ->
+                            OutlinedButton(onClick = {
+                                val remaining = remainingActions
+                                selectionCount++
+                                submit { showCalendarReview(option.select(), remaining) }
+                            }, modifier = Modifier.fillMaxWidth()) { Text(option.label) }
+                        }
+                        TextButton(onClick = { clearResponse(); typing = true }) { Text("Edit request") }
                     } else if (feedback.any { it.saved }) {
                         feedback.forEach { result ->
                             Surface(color = if (result.saved) Mint else Peach, shape = RoundedCornerShape(16.dp)) {
@@ -448,10 +488,15 @@ fun CaptureSheet(
                             Text(followUp.prompt, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                 followUp.choices.forEach { choice ->
-                                    OutlinedButton(onClick = { answerQuestion(choice.request) }) {
-                                        Text(choice.label)
-                                    }
+                                    OutlinedButton(onClick = { answerQuestion(choice) }) { Text(choice) }
                                 }
+                            }
+                            if (followUp.choices.isEmpty()) {
+                                OutlinedTextField(
+                                    value = answerText, onValueChange = { answerText = it },
+                                    label = { Text("Your answer") }, modifier = Modifier.fillMaxWidth(),
+                                )
+                                PrimaryButton("Continue", { answerQuestion(answerText.trim()) }, answerText.isNotBlank())
                             }
                         }
                         (listOfNotNull(message) + feedback.map { it.message }).forEach {
@@ -465,7 +510,7 @@ fun CaptureSheet(
                         if (question == null) {
                             PrimaryButton(
                                 when {
-                                    busy -> "Working…"
+                                    busy -> "Checking request…"
                                     voiceState == VoiceState.Finishing -> "Finishing transcript…"
                                     else -> "Save request"
                                 },
@@ -481,6 +526,19 @@ fun CaptureSheet(
                 }
             }
         }
+    }
+}
+
+private fun calendarAddition(request: CaptureRequest): String? {
+    fun at(time: Long) = Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault())
+        .format(DateTimeFormatter.ofPattern("EEE, MMM d, h:mm a"))
+    return when (request) {
+        is CaptureRequest.Meeting -> "Add ${request.title}\n${at(request.startsAt)}"
+        is CaptureRequest.DailyCalendarEntry -> "Add ${request.title}\nDaily from ${at(request.startsAt)}"
+        is CaptureRequest.Reminder -> if (request.calendarRequested) {
+            "Add ${request.title}\nReminder and Calendar entry at ${at(request.dueAt)}"
+        } else null
+        else -> null
     }
 }
 

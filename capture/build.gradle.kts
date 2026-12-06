@@ -17,4 +17,5 @@ dependencies {
     implementation(libs.androidx.lifecycle)
     implementation(libs.coroutines.android)
     testImplementation(libs.junit)
+    testImplementation("org.json:json:20240303")
 }

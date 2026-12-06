@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.provider.Settings
+import android.util.Log
 import androidx.core.content.ContextCompat
 
 interface FloatingCaptureHost {
@@ -31,17 +32,27 @@ object FloatingMic {
 
     fun enable(context: Context): Boolean {
         if (!Settings.canDrawOverlays(context)) return false
-        preferences(context).edit().putBoolean(ENABLED, true).apply()
-        return try {
-            ContextCompat.startForegroundService(context, Intent(context, FloatingMicService::class.java))
-            true
-        } catch (_: IllegalStateException) {
-            disable(context)
-            false
-        } catch (_: SecurityException) {
-            disable(context)
-            false
-        }
+        val settings = preferences(context)
+        val wasEnabled = settings.getBoolean(ENABLED, false)
+        settings.edit().putBoolean(ENABLED, true).apply()
+        val started = startService(context)
+        if (!started && !wasEnabled) settings.edit().putBoolean(ENABLED, false).apply()
+        return started
+    }
+
+    fun restore(context: Context) {
+        if (isEnabled(context)) startService(context)
+    }
+
+    private fun startService(context: Context): Boolean = try {
+        ContextCompat.startForegroundService(context, Intent(context, FloatingMicService::class.java))
+        true
+    } catch (error: IllegalStateException) {
+        Log.w(TAG, "Android deferred starting the floating mic.", error)
+        false
+    } catch (error: SecurityException) {
+        Log.w(TAG, "Android denied access to start the floating mic.", error)
+        false
     }
 
     fun disable(context: Context) {
@@ -52,4 +63,5 @@ object FloatingMic {
     internal fun preferences(context: Context) = context.getSharedPreferences("floating-mic", Context.MODE_PRIVATE)
 
     private const val ENABLED = "enabled"
+    private const val TAG = "VoiceDayFloatingMic"
 }

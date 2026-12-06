@@ -1,0 +1,129 @@
+{
+  "type": "object",
+  "properties": {
+    "actions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "reminder",
+              "meeting",
+              "daily_reminder",
+              "daily_meeting",
+              "timer",
+              "alarm",
+              "cancel_event",
+              "move_event"
+            ]
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "time": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "new_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "new_time": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "repeat_until": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "delay_seconds": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "duration_seconds": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "shift_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "repeat_minutes": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "link_to_calendar": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "action",
+          "title",
+          "date",
+          "time",
+          "new_date",
+          "new_time",
+          "repeat_until",
+          "delay_seconds",
+          "duration_seconds",
+          "shift_minutes",
+          "repeat_minutes",
+          "link_to_calendar"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "question": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "choices": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "message": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  },
+  "required": [
+    "actions",
+    "question",
+    "choices",
+    "message"
+  ],
+  "additionalProperties": false
+}

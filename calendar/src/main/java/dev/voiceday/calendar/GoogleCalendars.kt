@@ -13,7 +13,7 @@ import android.provider.CalendarContract.Events
 import android.provider.CalendarContract.Instances
 import android.provider.CalendarContract.Reminders
 import android.provider.Settings
-import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -56,27 +56,34 @@ class GoogleCalendars(context: Context) {
     val hasAccess: Boolean
         get() = PERMISSIONS.all { context.checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
 
-    suspend fun readSelection(): CalendarSelection = readSelection(days = 7)
-
-    suspend fun readForEdits(): CalendarSelection = readSelection(days = 90)
-
-    private suspend fun readSelection(days: Long): CalendarSelection = withContext(Dispatchers.IO) {
-        if (!hasAccess) return@withContext CalendarSelection()
-        try {
-            val calendars = available()
-            val selected = selected(calendars)
-            CalendarSelection(
-                hasAccess = true,
-                calendars = calendars,
-                selected = selected,
-                meetings = selected?.let { meetings(it, days) }.orEmpty(),
-            )
-        } catch (_: SecurityException) {
-            CalendarSelection(hasAccess = hasAccess, unavailable = true)
-        } catch (_: IllegalArgumentException) {
-            CalendarSelection(hasAccess = true, unavailable = true)
-        }
+    suspend fun readSelection(): CalendarSelection = readSelection { calendar ->
+        meetings(calendar, LocalDate.now(), days = 7)
     }
+
+    suspend fun readForEdits(days: Set<LocalDate>, searchUpcoming: Boolean): CalendarSelection = readSelection { calendar ->
+        val upcoming = if (searchUpcoming) meetings(calendar, LocalDate.now(), days = 90) else emptyList()
+        (upcoming + days.flatMap { day -> meetings(calendar, day, days = 1) })
+            .distinctBy { it.id to it.startsAt }
+    }
+
+    private suspend fun readSelection(loadMeetings: (GoogleCalendar) -> List<CalendarMeeting>): CalendarSelection =
+        withContext(Dispatchers.IO) {
+            if (!hasAccess) return@withContext CalendarSelection()
+            try {
+                val calendars = available()
+                val selected = selected(calendars)
+                CalendarSelection(
+                    hasAccess = true,
+                    calendars = calendars,
+                    selected = selected,
+                    meetings = selected?.let(loadMeetings).orEmpty(),
+                )
+            } catch (_: SecurityException) {
+                CalendarSelection(hasAccess = hasAccess, unavailable = true)
+            } catch (_: IllegalArgumentException) {
+                CalendarSelection(hasAccess = true, unavailable = true)
+            }
+        }
 
     suspend fun select(id: Long): Boolean = withContext(Dispatchers.IO) {
         val option = if (hasAccess) available().firstOrNull { it.id == id } else null
@@ -214,12 +221,11 @@ class GoogleCalendars(context: Context) {
         }.orEmpty()
     }
 
-    private fun meetings(calendar: GoogleCalendar, days: Long): List<CalendarMeeting> {
+    private fun meetings(calendar: GoogleCalendar, day: LocalDate, days: Long): List<CalendarMeeting> {
         val zone = ZoneId.systemDefault()
-        val today = Instant.now().atZone(zone).toLocalDate()
         val uri = Instances.CONTENT_URI.buildUpon().apply {
-            ContentUris.appendId(this, today.atStartOfDay(zone).toInstant().toEpochMilli())
-            ContentUris.appendId(this, today.plusDays(days).atStartOfDay(zone).toInstant().toEpochMilli())
+            ContentUris.appendId(this, day.atStartOfDay(zone).toInstant().toEpochMilli())
+            ContentUris.appendId(this, day.plusDays(days).atStartOfDay(zone).toInstant().toEpochMilli())
         }.build()
         val columns = arrayOf(
             Instances.EVENT_ID, Instances.TITLE, Instances.BEGIN, Instances.END,

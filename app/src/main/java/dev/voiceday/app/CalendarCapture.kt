@@ -1,6 +1,7 @@
 package dev.voiceday.app
 
 import android.util.Log
+import dev.voiceday.calendar.CalendarMeeting
 import dev.voiceday.calendar.CalendarUpdate
 import dev.voiceday.calendar.GoogleCalendar
 import dev.voiceday.calendar.GoogleCalendars
@@ -19,27 +20,40 @@ internal class CalendarCapture(
     private val calendars: GoogleCalendars,
     private val reminders: Reminders,
 ) {
-    suspend fun review(edits: List<CaptureRequest.CalendarEdit>): CalendarEditReview {
-        val selection = calendars.readForEdits()
+    suspend fun review(edits: List<CaptureRequest.CalendarEdit>): CalendarEditReview = review(edits, emptyMap())
+
+    private suspend fun review(
+        edits: List<CaptureRequest.CalendarEdit>,
+        chosen: Map<Int, CalendarMeeting>,
+    ): CalendarEditReview {
+        val selection = calendars.readForEdits(
+            days = edits.mapNotNull { it.onDay }.toSet(),
+            searchUpcoming = edits.any { it.onDay == null },
+        )
         val calendar = selection.selected
             ?: return blocked("Choose a writable Google calendar to edit events.", chooseCalendar = true)
         val now = System.currentTimeMillis()
         val zone = ZoneId.systemDefault()
         val updates = mutableListOf<CalendarUpdate>()
-        for (edit in edits) {
-            val bareTitle = if (edit.title.startsWith("my ", ignoreCase = true)) edit.title.drop(3) else edit.title
+        for ((index, edit) in edits.withIndex()) {
             val matches = selection.meetings.filter { event ->
-                event.startsAt > now &&
-                    (event.title.equals(edit.title, ignoreCase = true) || event.title.equals(bareTitle, ignoreCase = true)) &&
-                    (edit.onDay == null || edit.onDay == Instant.ofEpochMilli(event.startsAt).atZone(zone).toLocalDate())
+                val start = Instant.ofEpochMilli(event.startsAt).atZone(zone)
+                (edit.onDay != null || event.startsAt > now) &&
+                    (edit.title == null || event.title.equals(edit.title, ignoreCase = true)) &&
+                    (edit.onDay == null || edit.onDay == start.toLocalDate()) &&
+                    (edit.atTime == null || edit.atTime == start.toLocalTime().withSecond(0).withNano(0))
             }
-            if (matches.isEmpty()) return blocked("I couldn’t find an upcoming “${edit.title}” on ${calendar.name}.")
-            if (matches.any { it.recurring || it.allDay }) {
-                return blocked("Open “${edit.title}” in Google Calendar to edit its recurring or all-day entries.")
+            if (matches.isEmpty()) return blocked("I couldn’t find a matching event on ${calendar.name}.")
+            val selected = chosen[index]
+            val event = if (selected != null) {
+                matches.firstOrNull { it == selected }
+                    ?: return blocked("That event changed. Check your calendar and try again.")
+            } else {
+                matches.singleOrNull() ?: return chooseEvent(edits, index, chosen, matches)
             }
-            val event = matches.singleOrNull() ?: return blocked(
-                "Several events match “${edit.title}.” Include the event’s current day or date.",
-            )
+            if (event.recurring || event.allDay) {
+                return blocked("Open “${event.title}” in Google Calendar to edit its recurring or all-day entries.")
+            }
             if (updates.any { it.meeting.id == event.id }) {
                 return blocked("Give one change for “${event.title}” per capture.")
             }
@@ -47,8 +61,10 @@ internal class CalendarCapture(
                 null -> null
                 is EventMove.Shift -> event.startsAt + move.millis
                 is EventMove.At -> {
-                    val day = move.day ?: Instant.ofEpochMilli(event.startsAt).atZone(zone).toLocalDate()
-                    ZonedDateTime.of(day, move.time, zone).toInstant().toEpochMilli()
+                    val original = Instant.ofEpochMilli(event.startsAt).atZone(zone)
+                    val day = move.day ?: original.toLocalDate()
+                    val time = move.time ?: original.toLocalTime()
+                    ZonedDateTime.of(day, time, zone).toInstant().toEpochMilli()
                 }
             }
             if (newStart != null && newStart <= now) {
@@ -63,6 +79,23 @@ internal class CalendarCapture(
             else "Move ${event.title}\n${captureTime(event.startsAt)} → ${captureTime(start)}"
         }
         return CalendarEditReview.Ready(summaries) { apply(calendar, updates) }
+    }
+
+    private fun chooseEvent(
+        edits: List<CaptureRequest.CalendarEdit>,
+        index: Int,
+        chosen: Map<Int, CalendarMeeting>,
+        matches: List<CalendarMeeting>,
+    ): CalendarEditReview {
+        if (matches.size > 6) return blocked("Several events match. Add the event name, date, or time.")
+        return CalendarEditReview.ChooseEvent(
+            if (edits[index].moveTo == null) "Which event should I cancel?" else "Which event should I move?",
+            matches.map { event ->
+                CalendarEditReview.ChooseEvent.Option("${event.title} · ${captureTime(event.startsAt)}") {
+                    review(edits, chosen + (index to event))
+                }
+            },
+        )
     }
 
     fun alertSummary(offsets: List<Int>, eventId: Long, title: String, start: Long): String = when {

@@ -12,6 +12,7 @@ import dev.voiceday.calendar.GoogleCalendars
 import dev.voiceday.capture.CaptureFeedback
 import dev.voiceday.capture.CaptureRequest
 import dev.voiceday.capture.CaptureSheet
+import dev.voiceday.capture.OpenAiCapture
 import dev.voiceday.capture.FloatingMic
 import dev.voiceday.clock.openAlarm
 import dev.voiceday.clock.openTimer
@@ -35,6 +36,7 @@ class CaptureActivity : ComponentActivity() {
                     onClose = ::finish,
                     onCalendar = ::openCalendar,
                     save = ::save,
+                    understand = understanding::understand,
                     reviewCalendarEdits = calendarCapture::review,
                 )
             }
@@ -50,6 +52,8 @@ class CaptureActivity : ComponentActivity() {
         FloatingMic.setCaptureVisible(false)
         super.onPause()
     }
+
+    private val understanding by lazy { OpenAiCapture(this) }
 
     private suspend fun save(request: CaptureRequest): CaptureFeedback = when (request) {
         is CaptureRequest.Reminder -> saveReminder(request)

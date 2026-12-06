@@ -159,7 +159,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        if (FloatingMic.isEnabled(this)) FloatingMic.enable(this)
+        FloatingMic.restore(this)
         refreshStatus()
         refreshCalendar()
         updateReminders { reminders.refreshSchedule() }

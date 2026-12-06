@@ -23,6 +23,7 @@ import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
+import android.util.Log
 import android.view.Display
 import android.view.Gravity
 import android.view.MotionEvent
@@ -45,9 +46,15 @@ class FloatingMicService : Service() {
     private var window: WindowManager? = null
     private lateinit var layout: WindowManager.LayoutParams
     private var screenListenerRegistered = false
+    private var screenAwake = false
+
+    private val checkVisibility = Runnable { updateVisibility() }
 
     private val screenListener = object : BroadcastReceiver() {
-        override fun onReceive(context: Context, intent: Intent) = updateVisibility()
+        override fun onReceive(context: Context, intent: Intent) {
+            screenAwake = intent.action != Intent.ACTION_SCREEN_OFF
+            updateVisibility()
+        }
     }
 
     private val dim = object : Runnable {
@@ -60,19 +67,25 @@ class FloatingMicService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == HIDE || !FloatingMic.isEnabled(this)) {
+        if (intent?.action == HIDE) {
             FloatingMic.disable(this)
             return START_NOT_STICKY
         }
-        startIndicator()
+        if (!FloatingMic.isEnabled(this)) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         if (button == null) {
             try {
+                startIndicator()
                 attachButton()
-            } catch (_: RuntimeException) {
-                FloatingMic.disable(this)
+            } catch (error: RuntimeException) {
+                Log.w("VoiceDayFloatingMic", "Could not start the floating mic.", error)
+                stopSelf()
                 return START_NOT_STICKY
             }
         }
+        updateVisibility()
         return START_STICKY
     }
 
@@ -131,8 +144,10 @@ class FloatingMicService : Service() {
         }
         positionAtEdge()
         setDragListener(image)
+        image.visibility = View.GONE
         manager.addView(image, layout)
         button = image
+        screenAwake = getSystemService(PowerManager::class.java).isInteractive
         FloatingMic.onVisibilityChange = ::updateVisibility
         ContextCompat.registerReceiver(
             this, screenListener,
@@ -144,7 +159,6 @@ class FloatingMicService : Service() {
             ContextCompat.RECEIVER_NOT_EXPORTED,
         )
         screenListenerRegistered = true
-        updateVisibility()
     }
 
     private fun setDragListener(image: ImageButton) {
@@ -228,9 +242,13 @@ class FloatingMicService : Service() {
     }
 
     private fun updateVisibility() {
+        handler.removeCallbacks(checkVisibility)
+        val overlay = button ?: return
         val locked = getSystemService(KeyguardManager::class.java).isKeyguardLocked
-        val awake = getSystemService(PowerManager::class.java).isInteractive
-        button?.visibility = if (awake && !locked && !FloatingMic.mainScreenVisible) View.VISIBLE else View.GONE
+        val ready = screenAwake && getSystemService(PowerManager::class.java).isInteractive && !locked
+        overlay.visibility = if (ready && !FloatingMic.mainScreenVisible) View.VISIBLE else View.GONE
+        // Recheck only while waking or waiting for the user to leave the lock screen.
+        if (screenAwake && !ready) handler.postDelayed(checkVisibility, UNLOCK_CHECK_INTERVAL)
     }
 
     private fun openCapture() {
@@ -263,5 +281,6 @@ class FloatingMicService : Service() {
         private const val IDLE_ALPHA = .52f
         private const val BRIGHTEN_DURATION = 3_500L
         private const val IDLE_DELAY = 1_750L
+        private const val UNLOCK_CHECK_INTERVAL = 350L
     }
 }

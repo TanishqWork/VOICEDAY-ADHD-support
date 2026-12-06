@@ -16,11 +16,12 @@ Staying organized and keeping up with daily tasks can be harder with ADHD. Voice
 
 ## Install on Android
 
-VoiceDay runs on **Android 12 and newer**. Use the VoiceDay APK you received or [build it from this repository](#build-from-source).
+VoiceDay runs on **Android 12 and newer**. Use the debug APK you received or [build it from this repository](#build-from-source). New voice and text requests need internet access to OpenAI.
 
-1. Transfer the APK to your phone and tap it in **Files** or **Downloads**.
-2. If Android asks for permission, tap **Settings** and enable **Allow from this source** for the app you used to open the APK. [Android installation help](https://support.google.com/pixelphone/answer/7391672)
-3. Return to the installer, tap **Install**, then **Open**.
+1. On your computer, put your OpenAI key in the project's local `.env` as `OPENAI_API_KEY`.
+2. Enable USB debugging on your phone, connect it by USB, and accept its debugging prompt. Install Android SDK Platform-Tools so `adb` is available on the computer.
+3. From the project folder, run `python3 tools/install-voiceday.py`. If the APK is in a different folder, pass its path with `--apk`.
+4. Open VoiceDay on your phone. The setup command installs the APK and puts the key in private app storage on that device. Keep this setup for personal development. [OpenAI API key safety](https://help.openai.com/en/articles/5112595-best-practices-for-api-key-safety)
 
 ### Set up VoiceDay
 
@@ -28,7 +29,7 @@ The app takes you through one permission per page. Tap **Not now** to skip a per
 
 | Setup page | What it enables |
 | --- | --- |
-| **Floating mic** | Tap **Enable floating mic**, then allow VoiceDay to display over other apps in Android. Drag the bubble to either edge. To turn it off, open VoiceDay **Settings → Floating mic → Hide floating mic**. |
+| **Floating mic** | Tap **Enable floating mic**, then allow VoiceDay to display over other apps in Android. Drag the bubble to either edge. It returns after unlock, including after a restart. To turn it off, open VoiceDay **Settings → Floating mic → Hide floating mic**. |
 | **Microphone** | Speak in the capture panel. Tap **Try microphone** to test it. English dictation runs on the phone, and **Type** is available anytime. |
 | **Notifications** | Receive alerts with **Done** and **Snooze 10m**. To see alerts on the lock screen, allow them in your phone’s notification settings. |
 | **Precise reminders** | Tap **Open alarm settings** and enable **Alarms & reminders** for more precise delivery. [Android alarm permissions](https://developer.android.com/about/versions/14/changes/schedule-exact-alarms) |
@@ -51,11 +52,12 @@ The app takes you through one permission per page. Tap **Not now** to skip a per
 | “Schedule design review tomorrow at 10 AM and remind me to call in ten minutes.” | VoiceDay saves a Google Calendar event and a personal reminder from one request. |
 | “Remind me to go to the gym every morning at 7 starting tomorrow.” | Your selected calendar gets a daily event with an alert at 7 AM. |
 | “Push design review back an hour and move dentist earlier by thirty minutes.” | VoiceDay shows the proposed changes to matching upcoming one-time events. Tap **Apply Calendar changes** to confirm. |
+| “Remove the meeting on 8 December.” | VoiceDay looks for an existing event on that date. Pick the right event if several match, then confirm the cancellation. |
 | “Start a five-minute timer.” | Android Clock handles the countdown. |
 
 ### Use Google Calendar and Daybreak
 
-If your calendar list is empty, add your Google account in Android and turn on Calendar sync. Return to VoiceDay **Settings → Google Calendar** and tap **Refresh calendars**. Personal reminders and capture work offline. Calendar changes sync through Android when the phone is connected.
+If your calendar list is empty, add your Google account in Android and turn on Calendar sync. Return to VoiceDay **Settings → Google Calendar** and tap **Refresh calendars**. Whisper transcribes on the phone. On **Save request**, VoiceDay sends the transcript to OpenAI, then checks and previews any Calendar change locally. Saved reminders still ring offline. Calendar changes sync through Android when the phone is connected.
 
 VoiceDay uses **Daybreak** for its own reminder alerts. To use it for meetings too, tap **VoiceDay → Settings → Google Calendar → Use Daybreak in Calendar**. Then select **Daybreak** in Google Calendar under **Settings → General → Calendar notifications → Sound**. [Google Calendar notification settings](https://support.google.com/calendar/answer/37242?co=GENIE.Platform%3DAndroid)
 
@@ -67,7 +69,7 @@ VoiceDay uses Kotlin and Jetpack Compose. In Android Studio, install **JDK 17**,
 ./gradlew :app:assembleDebug
 ```
 
-Transfer `app/build/outputs/apk/debug/app-debug.apk` to the phone and follow [Install on Android](#install-on-android). The APK includes the English Whisper model.
+The debug APK is at `app/build/outputs/apk/debug/app-debug.apk` and includes the English Whisper model. Follow [Install on Android](#install-on-android) to set up the build on your phone.
 
 <details>
 <summary>Project modules</summary>
@@ -77,7 +79,7 @@ Transfer `app/build/outputs/apk/debug/app-debug.apk` to the phone and follow [In
 | `app` | App entry points and connections between features. |
 | `design` | Logo, colors, and shared visual style. |
 | `setup` | Individual permission pages and calendar selection. |
-| `capture` | Floating mic, capture sheets, and local request parsing. |
+| `capture` | Floating mic, capture sheets, OpenAI request understanding, and validation of proposed actions. |
 | `speech` | Audio recording and on-device Whisper transcription. |
 | `calendar` | Google calendar selection, event reads, and writes through Android. |
 | `reminders` | Local storage, repeat rules, alarms, and notification actions. |
