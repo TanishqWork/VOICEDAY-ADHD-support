@@ -1,5 +1,6 @@
 package dev.voiceday.capture
 
+import android.app.PendingIntent
 import android.content.Context
 import android.graphics.Color
 import android.graphics.PixelFormat
@@ -7,6 +8,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
+import android.os.Bundle
 import android.text.TextUtils
 import android.view.Gravity
 import android.view.View
@@ -18,6 +20,8 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.core.os.BundleCompat
+import androidx.core.os.bundleOf
 import dev.voiceday.design.AlertIllustration
 import kotlin.math.roundToInt
 
@@ -27,9 +31,24 @@ data class FloatingAlert(
     val time: String,
     val visualCategory: String,
     val primaryLabel: String,
-    val onPrimary: () -> Unit,
-    val onSnooze: (() -> Unit)? = null,
-)
+    val primaryAction: PendingIntent,
+    val snoozeAction: PendingIntent? = null,
+) {
+    internal fun toBundle() = bundleOf(
+        "key" to key, "title" to title, "time" to time, "category" to visualCategory,
+        "primaryLabel" to primaryLabel, "primaryAction" to primaryAction, "snoozeAction" to snoozeAction,
+    )
+
+    internal companion object {
+        fun fromBundle(data: Bundle) = FloatingAlert(
+            requireNotNull(data.getString("key")), requireNotNull(data.getString("title")),
+            requireNotNull(data.getString("time")), requireNotNull(data.getString("category")),
+            requireNotNull(data.getString("primaryLabel")),
+            requireNotNull(BundleCompat.getParcelable(data, "primaryAction", PendingIntent::class.java)),
+            BundleCompat.getParcelable(data, "snoozeAction", PendingIntent::class.java),
+        )
+    }
+}
 
 internal class FloatingAlertWindow(
     private val context: Context,
@@ -140,14 +159,23 @@ internal class FloatingAlertWindow(
         addView(LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(dp(6), 0, dp(6), 0)
-            alert.onSnooze?.let { snooze ->
-                addView(button("Snooze", false) { dismiss(); snooze() }.apply {
+            alert.snoozeAction?.let { snooze ->
+                addView(button("Snooze", false) { runAction(snooze) }.apply {
                     contentDescription = "Snooze for 10 minutes"
                 }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginEnd = dp(8) })
             }
-            addView(button(alert.primaryLabel, true) { dismiss(); alert.onPrimary() },
+            addView(button(alert.primaryLabel, true) { runAction(alert.primaryAction) },
                 LinearLayout.LayoutParams(0, dp(48), 1f))
         }, LinearLayout.LayoutParams(-1, -2))
+    }
+
+    private fun runAction(action: PendingIntent) {
+        dismiss()
+        try {
+            action.send()
+        } catch (_: PendingIntent.CanceledException) {
+            // Its source was removed after the alert was shown.
+        }
     }
 
     private fun button(label: String, primary: Boolean, action: () -> Unit): Button = Button(context).apply {

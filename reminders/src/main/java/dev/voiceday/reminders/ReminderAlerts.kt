@@ -9,7 +9,6 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
-import android.net.Uri
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 
@@ -118,20 +117,12 @@ internal class ReminderAlerts(private val context: Context) {
             .setCategory(Notification.CATEGORY_REMINDER)
             .setAutoCancel(true)
             .setWhen(item.alertAt)
-            .addAction(0, "Done", action(item, ReminderReceiver.DONE))
+            .addAction(0, "Done", ReminderReceiver.doneAction(context, item))
             .apply {
                 if (item.repeatUntil == null || System.currentTimeMillis() + 600_000L < item.repeatUntil) {
-                    addAction(0, "Snooze 10m", action(item, ReminderReceiver.SNOOZE))
+                    addAction(0, "Snooze 10m", ReminderReceiver.snoozeAction(context, item))
                 }
             }
-
-    private fun action(item: ReminderItem, action: String): PendingIntent {
-        val intent = Intent(context, ReminderReceiver::class.java)
-            .setAction(action)
-            .setData(Uri.Builder().scheme("voiceday").authority("reminder").appendPath(item.id).build())
-            .putExtra(ReminderReceiver.ALERT_AT, item.alertAt)
-        return PendingIntent.getBroadcast(context, 0, intent, PENDING_FLAGS)
-    }
 
     private companion object {
         const val CHANNEL = "daybreak_reminders"

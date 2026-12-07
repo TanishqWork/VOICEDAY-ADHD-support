@@ -9,3 +9,5 @@
 .env
 .env.*
 /.voiceday-server/
+/server/.venv/
+__pycache__/

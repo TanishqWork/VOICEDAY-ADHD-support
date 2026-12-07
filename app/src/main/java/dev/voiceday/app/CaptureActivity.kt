@@ -26,6 +26,7 @@ class CaptureActivity : ComponentActivity() {
     private val calendars by lazy { GoogleCalendars(this) }
     private val calendarPopups get() = (application as VoiceDayApplication).calendarPopups
     private val calendarCapture by lazy { CalendarCapture(calendars, reminders, calendarPopups::refresh) }
+    private var floatingMicScreen: AutoCloseable? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -46,15 +47,18 @@ class CaptureActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        FloatingMic.setCaptureVisible(true)
+        floatingMicScreen = FloatingMic.bindCapture(this)
     }
 
     override fun onPause() {
-        FloatingMic.setCaptureVisible(false)
+        floatingMicScreen?.close()
+        floatingMicScreen = null
         super.onPause()
     }
 
-    private val understanding by lazy { OpenAiCapture(this) }
+    private val understanding by lazy {
+        OpenAiCapture(BuildConfig.VOICEDAY_RELAY_URL, BuildConfig.VOICEDAY_RELAY_TOKEN)
+    }
 
     private suspend fun save(request: CaptureRequest): CaptureFeedback = when (request) {
         is CaptureRequest.Reminder -> saveReminder(request)

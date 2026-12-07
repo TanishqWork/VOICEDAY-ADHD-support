@@ -1,8 +1,10 @@
 package dev.voiceday.reminders
 
+import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -30,10 +32,23 @@ class ReminderReceiver : BroadcastReceiver() {
         }
     }
 
-    internal companion object {
-        const val ALARM = "dev.voiceday.reminders.DELIVER"
-        const val DONE = "dev.voiceday.reminders.DONE"
-        const val SNOOZE = "dev.voiceday.reminders.SNOOZE"
-        const val ALERT_AT = "alert_at"
+    companion object {
+        internal const val ALARM = "dev.voiceday.reminders.DELIVER"
+        private const val DONE = "dev.voiceday.reminders.DONE"
+        private const val SNOOZE = "dev.voiceday.reminders.SNOOZE"
+        private const val ALERT_AT = "alert_at"
+
+        fun doneAction(context: Context, item: ReminderItem) = action(context, item, DONE)
+
+        fun snoozeAction(context: Context, item: ReminderItem) = action(context, item, SNOOZE)
+
+        private fun action(context: Context, item: ReminderItem, action: String): PendingIntent {
+            val intent = Intent(context, ReminderReceiver::class.java)
+                .setAction(action)
+                .setData(Uri.Builder().scheme("voiceday").authority("reminder").appendPath(item.id).build())
+                .putExtra(ALERT_AT, item.alertAt)
+            return PendingIntent.getBroadcast(context, 0, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        }
     }
 }

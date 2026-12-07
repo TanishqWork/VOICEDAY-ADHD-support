@@ -6,11 +6,13 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.database.ContentObserver
+import android.net.Uri
 import android.os.Handler
 import android.os.Looper
 import android.provider.CalendarContract
 import android.util.Log
 import android.widget.Toast
+import androidx.core.content.IntentCompat
 import dev.voiceday.calendar.CalendarCue
 import dev.voiceday.calendar.GoogleCalendars
 import dev.voiceday.capture.FloatingAlert
@@ -53,7 +55,7 @@ internal class CalendarPopups(private val context: Context) {
 
     suspend fun update() = changes.withLock {
         if (!FloatingMic.isEnabled(context) || !FloatingMic.popupAlertsEnabled(context)) {
-            active?.let(FloatingMic::dismissAlert)
+            active?.let { FloatingMic.dismissAlert(context, it) }
             active = null
             schedule(null)
             return@withLock
@@ -66,7 +68,7 @@ internal class CalendarPopups(private val context: Context) {
             val editor = prefs.edit()
             saved.keys.filter { it !in keys }.forEach { editor.remove(it) }
             if (active !in keys) {
-                active?.let(FloatingMic::dismissAlert)
+                active?.let { FloatingMic.dismissAlert(context, it) }
                 active = null
             }
             val pending = cues.mapNotNull { cue ->
@@ -93,18 +95,15 @@ internal class CalendarPopups(private val context: Context) {
         val alert = FloatingAlert(
             cue.key, event.title, calendarTime(event.startsAt, now), event.visualCategory,
             primaryLabel = "Open",
-            onPrimary = {
-                try {
-                    context.startActivity(GoogleCalendars.viewMeetingIntent(event).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                } catch (_: android.content.ActivityNotFoundException) {
-                    Toast.makeText(context, "Open Google Calendar to view this event.", Toast.LENGTH_SHORT).show()
-                }
-            },
-            onSnooze = if (event.endsAt > now + SNOOZE) {
-                { prefs.edit().putLong(cue.key, System.currentTimeMillis() + SNOOZE).apply(); refresh() }
-            } else null,
+            primaryAction = CalendarPopupReceiver.openAction(context, cue),
+            snoozeAction = if (event.endsAt > now + SNOOZE) CalendarPopupReceiver.snoozeAction(context, cue) else null,
         )
         if (FloatingMic.presentAlert(context, alert)) active = cue.key
+    }
+
+    internal fun snooze(key: String) {
+        prefs.edit().putLong(key, System.currentTimeMillis() + SNOOZE).apply()
+        refresh()
     }
 
     private fun schedule(at: Long?) {
@@ -144,13 +143,48 @@ internal class CalendarPopups(private val context: Context) {
 
 class CalendarPopupReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        val popups = (context.applicationContext as VoiceDayApplication).calendarPopups
+        when (intent.action) {
+            OPEN -> {
+                val target = IntentCompat.getParcelableExtra(intent, EVENT, Intent::class.java) ?: return
+                try {
+                    context.startActivity(target.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                } catch (_: android.content.ActivityNotFoundException) {
+                    Toast.makeText(context, "Open Google Calendar to view this event.", Toast.LENGTH_SHORT).show()
+                }
+                return
+            }
+            SNOOZE -> {
+                intent.data?.lastPathSegment?.let(popups::snooze)
+                return
+            }
+        }
         val pending = goAsync()
         CoroutineScope(Dispatchers.Main).launch {
             try {
-                (context.applicationContext as VoiceDayApplication).calendarPopups.update()
+                popups.update()
             } finally {
                 pending.finish()
             }
+        }
+    }
+
+    internal companion object {
+        private const val OPEN = "dev.voiceday.calendar.OPEN_POPUP_EVENT"
+        private const val SNOOZE = "dev.voiceday.calendar.SNOOZE_POPUP"
+        private const val EVENT = "event_intent"
+
+        fun openAction(context: Context, cue: CalendarCue) = pendingAction(context, cue, OPEN,
+            GoogleCalendars.viewMeetingIntent(cue.event))
+
+        fun snoozeAction(context: Context, cue: CalendarCue) = pendingAction(context, cue, SNOOZE)
+
+        private fun pendingAction(context: Context, cue: CalendarCue, action: String, event: Intent? = null): PendingIntent {
+            val intent = Intent(context, CalendarPopupReceiver::class.java).setAction(action)
+                .setData(Uri.Builder().scheme("voiceday").authority("calendar-popup").appendPath(cue.key).build())
+            if (event != null) intent.putExtra(EVENT, event)
+            return PendingIntent.getBroadcast(context, 0, intent,
+                PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         }
     }
 }

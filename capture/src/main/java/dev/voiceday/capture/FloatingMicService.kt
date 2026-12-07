@@ -18,6 +18,7 @@ import android.graphics.Rect
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.RippleDrawable
 import android.hardware.display.DisplayManager
+import android.os.Binder
 import android.os.Build
 import android.os.Handler
 import android.os.IBinder
@@ -48,6 +49,8 @@ class FloatingMicService : Service() {
     private lateinit var layout: WindowManager.LayoutParams
     private var screenListenerRegistered = false
     private var screenAwake = false
+    private var todayVisible = false
+    private var captureVisible = false
 
     private val checkVisibility = Runnable { updateVisibility() }
 
@@ -60,12 +63,30 @@ class FloatingMicService : Service() {
 
     private val dim = object : Runnable {
         override fun run() {
-            if (FloatingMic.captureVisible) handler.postDelayed(this, IDLE_DELAY)
+            if (captureVisible) handler.postDelayed(this, IDLE_DELAY)
             else button?.animate()?.alpha(IDLE_ALPHA)?.setDuration(500)?.start()
         }
     }
 
-    override fun onBind(intent: Intent?): IBinder? = null
+    override fun onBind(intent: Intent): IBinder {
+        setScreenVisible(intent.action, true)
+        return Binder()
+    }
+
+    override fun onRebind(intent: Intent) = setScreenVisible(intent.action, true)
+
+    override fun onUnbind(intent: Intent): Boolean {
+        setScreenVisible(intent.action, false)
+        return true
+    }
+
+    private fun setScreenVisible(screen: String?, visible: Boolean) {
+        when (screen) {
+            FloatingMic.TODAY -> todayVisible = visible
+            FloatingMic.CAPTURE -> captureVisible = visible
+        }
+        updateVisibility()
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == HIDE) {
@@ -73,7 +94,7 @@ class FloatingMicService : Service() {
             return START_NOT_STICKY
         }
         if (!FloatingMic.isEnabled(this)) {
-            stopSelf()
+            stopOverlay()
             return START_NOT_STICKY
         }
         if (button == null) {
@@ -82,7 +103,7 @@ class FloatingMicService : Service() {
                 attachButton()
             } catch (error: RuntimeException) {
                 Log.w("VoiceDayFloatingMic", "Could not start the floating mic.", error)
-                stopSelf()
+                stopOverlay()
                 return START_NOT_STICKY
             }
         }
@@ -154,7 +175,8 @@ class FloatingMicService : Service() {
         }
         FloatingMic.onDismissAlert = { key -> alertWindow?.dismiss(key) }
         screenAwake = getSystemService(PowerManager::class.java).isInteractive
-        FloatingMic.onVisibilityChange = ::updateVisibility
+        FloatingMic.onSettingsChanged = ::updateVisibility
+        FloatingMic.onDisable = ::stopOverlay
         ContextCompat.registerReceiver(
             this, screenListener,
             IntentFilter().apply {
@@ -252,19 +274,19 @@ class FloatingMicService : Service() {
         val overlay = button ?: return
         val locked = getSystemService(KeyguardManager::class.java).isKeyguardLocked
         val ready = screenAwake && getSystemService(PowerManager::class.java).isInteractive && !locked
-        overlay.visibility = if (ready && !FloatingMic.mainScreenVisible) View.VISIBLE else View.GONE
-        if (!ready || FloatingMic.captureVisible || !FloatingMic.popupAlertsEnabled(this)) alertWindow?.dismiss()
+        overlay.visibility = if (ready && !todayVisible) View.VISIBLE else View.GONE
+        if (!ready || captureVisible || !FloatingMic.popupAlertsEnabled(this)) alertWindow?.dismiss()
         // Recheck only while waking or waiting for the user to leave the lock screen.
         if (screenAwake && !ready) handler.postDelayed(checkVisibility, UNLOCK_CHECK_INTERVAL)
     }
 
-    private fun canPresentAlert(): Boolean = screenAwake && !FloatingMic.captureVisible &&
+    private fun canPresentAlert(): Boolean = screenAwake && !captureVisible &&
         getSystemService(PowerManager::class.java).isInteractive &&
         !getSystemService(KeyguardManager::class.java).isKeyguardLocked &&
         FloatingMic.isEnabled(this)
 
     private fun openCapture() {
-        if (FloatingMic.captureVisible || getSystemService(KeyguardManager::class.java).isKeyguardLocked) return
+        if (captureVisible || getSystemService(KeyguardManager::class.java).isKeyguardLocked) return
         val host = application as FloatingCaptureHost
         startActivity(Intent(this, host.captureActivity).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
@@ -279,17 +301,30 @@ class FloatingMicService : Service() {
     }
 
     override fun onDestroy() {
-        FloatingMic.onVisibilityChange = null
+        removeOverlay()
+        super.onDestroy()
+    }
+
+    private fun stopOverlay() {
+        removeOverlay()
+        stopSelf()
+    }
+
+    private fun removeOverlay() {
+        FloatingMic.onSettingsChanged = null
+        FloatingMic.onDisable = null
         FloatingMic.onPresentAlert = null
         FloatingMic.onDismissAlert = null
         alertWindow?.dismiss()
         alertWindow = null
         handler.removeCallbacksAndMessages(null)
-        if (screenListenerRegistered) unregisterReceiver(screenListener)
+        if (screenListenerRegistered) {
+            unregisterReceiver(screenListener)
+            screenListenerRegistered = false
+        }
         button?.let { window?.removeView(it) }
         button = null
         stopForeground(STOP_FOREGROUND_REMOVE)
-        super.onDestroy()
     }
 
     companion object {

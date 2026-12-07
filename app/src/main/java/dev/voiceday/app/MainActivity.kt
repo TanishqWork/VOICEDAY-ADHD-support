@@ -52,6 +52,7 @@ class MainActivity : ComponentActivity() {
     private var calendar by mutableStateOf(CalendarSelection())
     private var calendarRead: Job? = null
     private var daybreakSetup: Job? = null
+    private var floatingMicScreen: AutoCloseable? = null
 
     private val askPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         refreshStatus()
@@ -155,11 +156,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        FloatingMic.setMainScreenVisible(true)
+        floatingMicScreen = FloatingMic.bindToday(this)
     }
 
     override fun onStop() {
-        FloatingMic.setMainScreenVisible(false)
+        floatingMicScreen?.close()
+        floatingMicScreen = null
         super.onStop()
     }
 

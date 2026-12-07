@@ -16,12 +16,7 @@ Staying organized and keeping up with daily tasks can be harder with ADHD. Voice
 
 ## Install on Android
 
-VoiceDay runs on **Android 12 and newer**. Use the debug APK you received or [build it from this repository](#build-from-source). New voice and text requests need internet access to OpenAI.
-
-1. On your computer, put your OpenAI key in the project's local `.env` as `OPENAI_API_KEY`.
-2. Enable USB debugging on your phone, connect it by USB, and accept its debugging prompt. Install Android SDK Platform-Tools so `adb` is available on the computer.
-3. From the project folder, run `python3 tools/install-voiceday.py`. If the APK is in a different folder, pass its path with `--apk`.
-4. Open VoiceDay on your phone. The setup command installs the APK and puts the key in private app storage on that device. Keep this setup for personal development. [OpenAI API key safety](https://help.openai.com/en/articles/5112595-best-practices-for-api-key-safety)
+VoiceDay runs on **Android 12 and newer**. Open an APK built for your capture server on the phone and follow Android’s install prompt. New voice and text requests need a connection to that server. The OpenAI key lives in the server’s environment, so phone setup only needs the app permissions below.
 
 ### Set up VoiceDay
 
@@ -57,7 +52,7 @@ The app takes you through one permission per page. Tap **Not now** to skip a per
 
 ### Use Google Calendar and Daybreak
 
-If your calendar list is empty, add your Google account in Android and turn on Calendar sync. Return to VoiceDay **Settings → Google Calendar** and tap **Refresh calendars**. Whisper transcribes on the phone. On **Save request**, VoiceDay sends the transcript to OpenAI, then checks and previews any Calendar change locally. Saved reminders still ring offline. Calendar changes sync through Android when the phone is connected.
+If your calendar list is empty, add your Google account in Android and turn on Calendar sync. Return to VoiceDay **Settings → Google Calendar** and tap **Refresh calendars**. Whisper transcribes on the phone. On **Save request**, the capture server sends the transcript to OpenAI. VoiceDay checks and previews any Calendar change locally. Saved reminders still ring offline. Calendar changes sync through Android when the phone is connected.
 
 VoiceDay uses **Daybreak** for its own reminder alerts. To use it for meetings too, tap **VoiceDay → Settings → Google Calendar → Use Daybreak in Calendar**. Then select **Daybreak** in Google Calendar under **Settings → General → Calendar notifications → Sound**. [Google Calendar notification settings](https://support.google.com/calendar/answer/37242?co=GENIE.Platform%3DAndroid)
 
@@ -72,10 +67,22 @@ The 19 illustrations include Medicine, Dr. Visit, Shopping, Meals, Water, Walkin
 VoiceDay uses Kotlin and Jetpack Compose. In Android Studio, install **JDK 17**, **Android SDK 36**, **NDK 28.2.13676358**, and **CMake 3.22.1**. Build from the project folder.
 
 ```sh
-./gradlew :app:assembleDebug
+./gradlew :app:assembleEmulator
 ```
 
-The debug APK is at `app/build/outputs/apk/debug/app-debug.apk` and includes the English Whisper model. Follow [Install on Android](#install-on-android) to set up the build on your phone.
+The emulator APK is at `app/build/outputs/apk/emulator/app-emulator.apk` and includes the English Whisper model. It installs as **VoiceDay Emulator** alongside the phone app and connects to the local capture server.
+
+### Run the capture server
+
+Keep `OPENAI_API_KEY` in the project’s existing `.env` on the Mac. Install the server dependencies and run it from the project folder.
+
+```sh
+python3 -m venv server/.venv
+server/.venv/bin/python -m pip install -r server/requirements.txt
+server/.venv/bin/python -m uvicorn server.app:app --host 127.0.0.1 --port 8765 --no-proxy-headers
+```
+
+For a phone build, host the server at a reachable HTTPS address and run `./gradlew :app:assembleDebug -PvoicedayRelayUrl=https://your-server.example/capture`. Generate a separate relay token with `python3 -c 'import secrets; print(secrets.token_hex(32))'`. Set that value as `VOICEDAY_RELAY_TOKEN` on the server and in the build environment for the private test APK at `app/build/outputs/apk/debug/app-debug.apk`. The relay token in such an APK is readable by anyone who has the file. Use per-user authentication and usage limits before broad distribution. Keep the OpenAI key on the server. [OpenAI API key safety](https://help.openai.com/en/articles/5112595-best-practices-for-api-key-safety)
 
 <details>
 <summary>Project modules</summary>
@@ -86,6 +93,7 @@ The debug APK is at `app/build/outputs/apk/debug/app-debug.apk` and includes the
 | `design` | Logo, colors, and shared visual style. |
 | `setup` | Individual permission pages and calendar selection. |
 | `capture` | Floating mic, capture sheets, OpenAI request understanding, and validation of proposed actions. |
+| `server` | FastAPI capture endpoint, OpenAI connection, model settings, prompt, and response schema. |
 | `speech` | Audio recording and on-device Whisper transcription. |
 | `calendar` | Google calendar selection, event reads, and writes through Android. |
 | `reminders` | Local storage, repeat rules, alarms, and notification actions. |
